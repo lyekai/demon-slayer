@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8" />
+    <title>自然小遊戲</title>
+    <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+    <!-- 角色選擇頁面 (初始顯示) -->
+    <div id="character-select-screen" class="character-select-screen">
+        <h1 style="font-size: 2.5rem; font-weight: bold; margin-bottom: 2rem;">選擇你的角色</h1>
+        <div class="character-options">
+            <div class="character-box" data-player-src="/static/image/slayer_4.png">
+                <img src="/static/image/slayer_1.webp" alt="角色 1" />
+            </div>
+            <div class="character-box" data-player-src="/static/image/slayer_5.png">
+                <img src="/static/image/slayer_2.webp" alt="角色 2" />
+            </div>
+            <div class="character-box" data-player-src="/static/image/slayer_6.png">
+                <img src="/static/image/slayer_3.webp" alt="角色 3" />
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲區域 (初始隱藏) -->
+    <div id="game-area" style="display: none;">
+        <video autoplay muted loop class="bg-video">
+            <source src="/static/bgv.mp4" type="video/mp4">
+        </video>
+        <audio id="bgm" src="/static/demon-slayer-s4-ep-8--the-entrance-to-the-infinity-castle-epic-cover.mp3" autoplay loop muted></audio>
+        <div class="game-area">
+            <div class="character">
+                <img id="player" src="" alt="player" />
+                <!-- 玩家血量條 -->
+                <div class="hp-bar" id="player-hp-bar">
+                    <div class="hp-bar-inner" id="player-hp-bar-inner"></div>
+                </div>
+                <div class="stats">
+                    <p>血量：<span id="player-hp">100</span></p>
+                    <p>攻擊力：<span id="player-atk">25</span></p>
+                    <p>防禦力：<span id="player-def">0</span></p>
+                </div>
+            </div>
+
+            <div class="container">
+                <!-- 金幣 -->
+                <div class="coin-box">金幣：<span id="coin-count">0</span></div>
+                <div class="wrapper">
+                    <div class="box">
+                        <p id="question">載入中...</p>
+                    </div>
+
+                    <!-- 是非題 -->
+                    <div class="buttons" id="trueFalseButtons">
+                        <button onclick="submitAnswer('O')">O</button>
+                        <button onclick="submitAnswer('X')">X</button>
+                    </div>
+
+                    <!-- 選擇題 -->
+                    <div class="multipleChoiceButtons" id="multipleChoiceButtons" style="display:none;">
+                        <button onclick="submitChoice(1)" id="choice1"></button>
+                        <button onclick="submitChoice(2)" id="choice2"></button>
+                        <button onclick="submitChoice(3)" id="choice3"></button>
+                        <button onclick="submitChoice(4)" id="choice4"></button>
+                    </div>
+
+                    <div class="result" id="resultBox"></div>
+                    <button id="nextBtn" onclick="loadQuestion()" style="display:none;">下一題</button>
+                </div>
+
+                <!-- 升級 -->
+                <div class="upgrade-container">
+                    <div class="upgrade-box">
+                        <h3>武器強化：攻擊力+5</h3>
+                        <p>所需金幣：50</p>
+                        <button class="upgrade-btn" onclick="upgradeAttack()">升級</button>
+                    </div>
+                    <div class="upgrade-box">
+                        <h3>防禦強化：防禦力+3</h3>
+                        <p>所需金幣：50</p>
+                        <button class="upgrade-btn" onclick="upgradeDefense()">升級</button>
+                    </div>
+                    <div class="upgrade-box">
+                        <h3>回復藥水：血量回滿</h3>
+                        <p>所需金幣：100</p>
+                        <button class="upgrade-btn" onclick="healFull()">升級</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="character">
+                <img id="monster-img" src="/static/image/ghost_1.png" alt="monster" />
+                <!-- 怪物血量條 -->
+                <div class="hp-bar" id="monster-hp-bar">
+                    <div class="hp-bar-inner" id="monster-hp-bar-inner"></div>
+                </div>
+                <div class="stats">
+                    <p>血量：<span id="monster-hp">1000</span></p>
+                    <p>攻擊力：<span id="monster-atk">40</span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 彈窗 -->
+    <div id="overlay"></div>
+    <div id="gameOverModal">
+        <h2 id="gameOverText"></h2>
+        <button id="actionBtn"></button>
+    </div>
+
+    <script>
+        let correctAnswer = "";
+        let questionType = "";
+        let currentQuestion = "";
+        let gameEnded = false;
+        let stage = 1; // 1 = 第一關, 2 = 第二關
+        let modalMode = ""; // "nextStage" 或 "restart"
+
+        const playerInitialHp = 100;
+        const monster1InitialHp = 1000;
+        const monster2InitialHp = 2500;
+
+        const monster1InitialAtk = 40;
+        const monster2InitialAtk = 70;
+
+        // 監聽角色選擇
+        document.querySelectorAll('.character-box').forEach(box => {
+            box.addEventListener('click', () => {
+                const playerImgSrc = box.dataset.playerSrc;
+                document.getElementById('player').src = playerImgSrc;
+                document.getElementById('character-select-screen').style.display = 'none';
+                document.getElementById('game-area').style.display = 'block';
+                // 觸發遊戲啟動邏輯
+                startGame();
+            });
+        });
+
+        // 遊戲啟動函數
+        async function startGame() {
+            const bgm = document.getElementById('bgm');
+            const handleUserInteraction = () => {
+                if (bgm.muted) {
+                    bgm.muted = false;
+                    bgm.play().catch(error => {
+                        console.error('音樂播放失敗:', error);
+                    });
+                }
+                document.body.removeEventListener('click', handleUserInteraction);
+                document.body.removeEventListener('keydown', handleUserInteraction);
+            };
+            document.body.addEventListener('click', handleUserInteraction);
+            document.body.addEventListener('keydown', handleUserInteraction);
+
+            await loadStatus();
+            await loadQuestion();
+            await restartGame();
+        }
+
+        async function loadStatus() {
+            const res = await fetch("/get_status");
+            const data = await res.json();
+            document.getElementById("coin-count").innerText = data.coin;
+            document.getElementById("player-hp").innerText = data.player_life;
+            document.getElementById("monster-hp").innerText = data.monster_life;
+            document.getElementById("player-atk").innerText = data.player_attack;
+            document.getElementById("player-def").innerText = data.player_def;
+
+            let currentMonsterAtk;
+            if (stage === 1) {
+                currentMonsterAtk = monster1InitialAtk;
+            } else if (stage === 2) {
+                currentMonsterAtk = monster2InitialAtk;
+            } else {
+                currentMonsterAtk = data.monster_attack;
+            }
+            document.getElementById("monster-atk").innerText = currentMonsterAtk;
+
+            updateHpBars(data.player_life, data.monster_life);
+
+            const playerDef = data.player_def;
+            const playerHp = data.player_life;
+            const damageThreshold = Math.max(currentMonsterAtk - playerDef, 0);
+            if (playerHp > 0 && playerHp < damageThreshold) {
+                // 不使用 alert，改為客製化彈窗
+                showCustomMessage("你好像快死了");
+            }
+
+            if (data.player_life <= 0) {
+                showGameOver("你死了", "重新開始", "restart");
+            } else if (data.monster_life <= 0) {
+                if (stage === 1) {
+                    showGameOver("討伐成功", "討伐下個目標", "nextStage");
+                } else {
+                    showGameOver("討伐成功", "重新開始", "restart");
+                }
+            } else {
+                hideGameOver();
+            }
+        }
+
+        function updateHpBars(playerHp, monsterHp) {
+            const playerRatio = Math.max(playerHp / playerInitialHp, 0);
+            document.getElementById("player-hp-bar-inner").style.width = (playerRatio * 100) + "%";
+
+            const monsterMaxHp = (stage === 1) ? monster1InitialHp : monster2InitialHp;
+            const monsterRatio = Math.max(monsterHp / monsterMaxHp, 0);
+            document.getElementById("monster-hp-bar-inner").style.width = (monsterRatio * 100) + "%";
+        }
+
+        function showGameOver(message, btnText, mode) {
+            gameEnded = true;
+            modalMode = mode;
+            document.getElementById("gameOverText").innerText = message;
+            document.getElementById("actionBtn").innerText = btnText;
+            document.getElementById("overlay").style.display = "block";
+            document.getElementById("gameOverModal").style.display = "block";
+            document.getElementById("trueFalseButtons").style.display = "none";
+            document.getElementById("multipleChoiceButtons").style.display = "none";
+            document.getElementById("nextBtn").style.display = "none";
+        }
+
+        function hideGameOver() {
+            gameEnded = false;
+            document.getElementById("overlay").style.display = "none";
+            document.getElementById("gameOverModal").style.display = "none";
+        }
+
+        async function nextStage() {
+            stage = 2;
+            document.getElementById("monster-img").src = "/static/image/ghost_2.webp";
+            document.getElementById("monster-atk").innerText = monster2InitialAtk;
+
+            const res = await fetch("/set_monster_stage", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ stage: 2 })
+            });
+            const data = await res.json();
+            document.getElementById("monster-hp").innerText = data.monster_life;
+            hideGameOver();
+            await loadQuestion();
+            updateHpBars(parseInt(document.getElementById("player-hp").innerText), data.monster_life);
+        }
+
+        async function restartGame() {
+            const res = await fetch("/restart", { method: "POST" });
+            const data = await res.json();
+            stage = 1;
+            document.getElementById("coin-count").innerText = data.coin;
+            document.getElementById("player-hp").innerText = data.player_life;
+            document.getElementById("player-def").innerText = data.player_def;
+            document.getElementById("player-atk").innerText = data.player_attack;
+            document.getElementById("monster-hp").innerText = data.monster_life;
+            document.getElementById("monster-img").src = "/static/image/ghost_1.png";
+            document.getElementById("monster-atk").innerText = monster1InitialAtk;
+            hideGameOver();
+            await loadQuestion();
+            updateHpBars(data.player_life, data.monster_life);
+        }
+
+        document.getElementById("actionBtn").addEventListener("click", function () {
+            if (modalMode === "nextStage") {
+                nextStage();
+            } else if (modalMode === "restart") {
+                restartGame();
+            }
+        });
+
+        async function loadQuestion() {
+            if (gameEnded) return;
+            const res = await fetch("/get_question");
+            const data = await res.json();
+            document.getElementById("question").innerText = data.question;
+            correctAnswer = data.answer;
+            questionType = data.type;
+            currentQuestion = data.question;
+
+            document.getElementById("resultBox").innerText = "";
+            document.getElementById("nextBtn").style.display = "none";
+
+            if (questionType === "是非題") {
+                document.getElementById("trueFalseButtons").style.display = "block";
+                document.getElementById("multipleChoiceButtons").style.display = "none";
+                let tfButtons = document.querySelectorAll("#trueFalseButtons button");
+                tfButtons.forEach(btn => btn.disabled = false);
+            } else {
+                document.getElementById("trueFalseButtons").style.display = "none";
+                document.getElementById("multipleChoiceButtons").style.display = "block";
+                document.getElementById("choice1").innerText = data.choice1;
+                document.getElementById("choice2").innerText = data.choice2;
+                document.getElementById("choice3").innerText = data.choice3;
+                document.getElementById("choice4").innerText = data.choice4;
+                let mcButtons = document.querySelectorAll("#multipleChoiceButtons button");
+                mcButtons.forEach(btn => btn.disabled = false);
+            }
+        }
+
+        async function checkAnswerAndUpdate(result) {
+            document.getElementById("resultBox").innerText = result.explanation;
+            document.getElementById("nextBtn").style.display = "block";
+
+            let playerHp = parseInt(document.getElementById("player-hp").innerText);
+            let monsterHp = parseInt(document.getElementById("monster-hp").innerText);
+            let playerAtk = parseInt(document.getElementById("player-atk").innerText);
+            let monsterAtk = parseInt(document.getElementById("monster-atk").innerText);
+            let playerDef = parseInt(document.getElementById("player-def").innerText);
+
+            if (result.correct) {
+                await fetch("/play_coin", { method: "POST" });
+                monsterHp -= playerAtk;
+            } else {
+                let damage = Math.max(monsterAtk - playerDef, 0);
+                playerHp -= damage;
+            }
+
+            await fetch("/update_status", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    player_life: playerHp,
+                    monster_life: monsterHp
+                }),
+            });
+            await loadStatus();
+        }
+
+        async function submitAnswer(answer) {
+            if (gameEnded) return;
+            let tfButtons = document.querySelectorAll("#trueFalseButtons button");
+            tfButtons.forEach(btn => btn.disabled = true);
+            const res = await fetch("/check_answer", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    user_answer: answer,
+                    correct_answer: correctAnswer,
+                    question: currentQuestion,
+                }),
+            });
+            const result = await res.json();
+            await checkAnswerAndUpdate(result);
+        }
+
+        async function submitChoice(choiceNumber) {
+            if (gameEnded) return;
+            let mcButtons = document.querySelectorAll("#multipleChoiceButtons button");
+            mcButtons.forEach(btn => btn.disabled = true);
+            const res = await fetch("/check_answer", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    user_answer: choiceNumber.toString(),
+                    correct_answer: correctAnswer,
+                    question: currentQuestion,
+                }),
+            });
+            const result = await res.json();
+            await checkAnswerAndUpdate(result);
+        }
+
+        async function upgradeAttack() {
+            if (gameEnded) return;
+            const res = await fetch("/upgrade_attack", { method: "POST" });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById("coin-count").innerText = data.coin;
+                document.getElementById("player-atk").innerText = data.player_attack;
+                showCustomMessage("武器強化成功！");
+            } else {
+                showCustomMessage(data.message || "金幣不足");
+            }
+        }
+
+        async function upgradeDefense() {
+            if (gameEnded) return;
+            const res = await fetch("/upgrade_defense", { method: "POST" });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById("coin-count").innerText = data.coin;
+                document.getElementById("player-def").innerText = data.player_def;
+                showCustomMessage("防具強化成功！");
+            } else {
+                showCustomMessage(data.message || "金幣不足");
+            }
+        }
+
+        async function healFull() {
+            if (gameEnded) return;
+            const res = await fetch("/restore_life", { method: "POST" });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById("coin-count").innerText = data.coin;
+                document.getElementById("player-hp").innerText = data.player_life;
+                showCustomMessage("血量已回滿！");
+                const monsterHp = parseInt(document.getElementById("monster-hp").innerText);
+                updateHpBars(data.player_life, monsterHp);
+            } else {
+                showCustomMessage(data.message || "金幣不足或血量已滿");
+            }
+        }
+
+        // 客製化訊息彈窗
+        function showCustomMessage(message) {
+            const messageBox = document.createElement('div');
+            messageBox.style.cssText = `
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                background-color: #fff;
+                color: #333;
+                padding: 20px;
+                border-radius: 10px;
+                box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+                z-index: 9999;
+                font-size: 1.2em;
+                font-weight: bold;
+                animation: fadeOut 2s forwards;
+            `;
+            messageBox.innerText = message;
+            document.body.appendChild(messageBox);
+
+            const style = document.createElement('style');
+            style.innerHTML = `
+                @keyframes fadeOut {
+                    0% { opacity: 1; }
+                    80% { opacity: 1; }
+                    100% { opacity: 0; display: none; }
+                }
+            `;
+            document.head.appendChild(style);
+
+            setTimeout(() => {
+                if (messageBox.parentNode) {
+                    messageBox.parentNode.removeChild(messageBox);
+                }
+                style.parentNode.removeChild(style);
+            }, 2000);
+        }
+
+        // 頁面加載後隱藏遊戲畫面
+        window.onload = function () {
+            document.getElementById('game-area').style.display = 'none';
+        };
+    </script>
+</body>
+</html>
